@@ -1,0 +1,18 @@
+Jordan Lee
+UX Designer & Developer
+jordan@example.com | New York, NY
+
+SKILLS
+Figma, TypeScript, CSS, React, Accessibility, Prototyping, User Research, Node.js
+
+EXPERIENCE
+Senior UX Designer — Acme Corp (2021–present)
+  - Led redesign of the checkout flow, reducing drop-off by 28%
+  - Built a React component library used across 10 product teams
+
+Frontend Developer — Startup Inc (2019–2021)
+  - Developed responsive interfaces with React and TypeScript
+  - Collaborated with design systems team on accessibility standards
+
+EDUCATION
+B.S. Computer Science, NYU 2019
