@@ -1,53 +1,108 @@
-# Folio — Portfolio Builder
+# Folio
 
-A Next.js app that walks users through a 5-step wizard (name, style, skills, socials, resume) and generates a themed portfolio saved to `localStorage`, rendered at `/portfolio/[id]`.
+> Build a portfolio in under 5 minutes. No code. No login. No nonsense.
 
-## Getting Started
+Folio is a Next.js wizard that asks you a few questions, lets you pick a vibe, and spits out a fully rendered portfolio at a shareable URL — all stored in your browser, no server required.
+
+---
+
+## What it does
+
+You walk through 5 steps:
+
+1. **About** — name, title, tagline, bio, location
+2. **Style** — pick a theme (see below)
+3. **Work** — add skills and project highlights
+4. **Connect** — drop in your socials (all optional — no judgment if you're not on TikTok)
+5. **Resume** — upload a `.pdf`, `.doc`, or `.txt` and skills/experience auto-fill from it
+
+Hit **Build my portfolio** and you land on `/portfolio/<uuid>` — a fully themed, shareable page. Everything lives in `localStorage`. No accounts, no backend, no data leaves your browser.
+
+---
+
+## Themes
+
+| Emoji | Name | Vibe |
+|-------|------|------|
+| ⚡ | Gen-Z Pop | Hot pinks, electric gradients, chunky fonts |
+| ◻️ | Minimalist | Clean whites, single accent, breathing room |
+| 🌑 | Dark Aesthetic | Deep blacks, neon glows, cyber vibes |
+| 💿 | Retro Y2K | Pastels, chrome, pixel nostalgia |
+| 💼 | Professional | Navy, stone, trusted typography |
+| 🎨 | Creative Chaos | Asymmetric layouts, expressive, art-forward |
+
+Each theme is a standalone React component that receives `PortfolioData` and renders its own layout. If you have YouTube or Instagram connected, every theme also renders a **Content** section with placeholder "Most viewed" / "Top posts" cards linking to your channel.
+
+---
+
+## Stack
+
+- **Next.js 15** (App Router, TypeScript)
+- **Tailwind CSS v4**
+- **Framer Motion** — `AnimatePresence` for wizard step transitions
+- **Lucide React** — icons
+- **react-dropzone** — resume upload
+- **e2e** — agentic end-to-end tests (see below)
+
+No database. No auth. `localStorage` only.
+
+---
+
+## Running locally
 
 ```bash
 npm install
-npm run dev
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to run the wizard.
+The wizard is at `/create`. Generated portfolios live at `/portfolio/<uuid>`.
 
-## Running the e2e test
+---
+
+## e2e tests
+
+Tests use the [e2e](https://e2e.com) framework with `claudeCode()` as the agent executor — no separate API key needed, it uses your Claude Code subscription.
 
 ```bash
 npx e2e run tests/buildportfolio.e2e.ts
 ```
 
-The test drives the full wizard as "Jordan Lee": picks the Dark Aesthetic theme, connects LinkedIn/GitHub/YouTube (leaves Instagram and TikTok blank), uploads a `.txt` resume, builds the portfolio, and asserts the result. Agent steps are cached after the first run, so subsequent runs complete in ~25 s.
+The test drives the full wizard as "Jordan Lee": picks Dark Aesthetic, connects LinkedIn/GitHub/YouTube (leaves Instagram and TikTok blank — the user keeps those private), uploads a plain-text resume, builds the portfolio, and asserts the result. Agent steps are cached after the first run, so subsequent runs complete in ~25 s at ~86% cache hit rate (~$0.11/run).
+
+```
+Tests  1 passed
+   AI  69.4k tokens · 86% cached · $0.11 · 2 model calls
+Cache  5 replayed · 1 handed off
+ Time  29.67s
+```
 
 ---
 
 ## Findings from e2e verification
 
-These are observations made while writing and running `tests/buildportfolio.e2e.ts` against the live app — things that wouldn't have surfaced from a code review alone.
+These are real observations from running the tests — things that only surfaced by driving the app end-to-end rather than reading the code.
 
-### Socials are plain URL fields, not OAuth
+### Socials are URL fields, not OAuth
 
-The wizard's Connect step stores whatever text the user types. `SocialBar` and `ContentPreview` both call `ensureHttp()` to prepend `https://` before rendering `<a href>`. Confirmed by inspection: entering `linkedin.com/in/jordanlee` produces `href="https://linkedin.com/in/jordanlee"` in the DOM. No token, no redirect, no verification — just a link.
+There's no "Connect with LinkedIn" button. The wizard has plain text inputs. You type a URL, it gets stored as-is, and `ensureHttp()` prepends `https://` before rendering. Confirmed live: entering `youtube.com/@jordanlee` produces `href="https://youtube.com/@jordanlee"` in the DOM. Fast and private — but also unverified.
 
-### Resume skill auto-fill silently drops if any manual skills exist
+### Resume skills silently drop if you've already added any manually
 
-`parseResumeText()` extracts skills from the uploaded file, but the result is only applied when `data.skills.length === 0`. If the user adds even one skill manually in the Work step, the resume parse runs but its output is discarded. The UI gives no indication. The test works around this by instructing the agent not to add any manual skills.
+`parseResumeText()` extracts skills from the uploaded file, but the result is only applied when `data.skills.length === 0`. Add even one skill in the Work step and the resume parse runs but its output is thrown away with no warning. The test works around this by telling the agent to skip the manual skills field entirely.
 
-### ContentPreview adds multiple anchors to the same URL
+### ContentPreview turned one YouTube link into five
 
-After the ContentPreview section was added (YouTube "Most viewed" / Instagram "Top posts" placeholder cards), the assertion `browser.locator('a[href*="youtube.com/@jordanlee"]')` matched 5 elements: 1 SocialBar pill link + 1 "View channel →" header link + 3 thumbnail `<a>` tags — all pointing to the same URL. The fix was `.filter({ hasText: 'YouTube' })`, which uniquely selects the SocialBar link because it is the only anchor whose visible text contains "YouTube".
+After the Content section was added (placeholder "Most viewed" cards for YouTube, "Top posts" for Instagram), the locator `a[href*="youtube.com/@jordanlee"]` suddenly matched 5 elements: 1 SocialBar pill + 1 "View channel →" header + 3 thumbnail anchors — all pointing to the same URL. The fix: `.filter({ hasText: 'YouTube' })` selects only the SocialBar pill, the one anchor whose visible text actually says "YouTube".
 
-### Short random IDs confused the e2e agent step
+### Short random IDs confused the agent's end-state detection
 
-`generateId()` originally used `Math.random().toString(36).slice(2, 10)`, producing IDs like `j0mk7q8v`. When the "Build my portfolio" step navigated to `/portfolio/j0mk7q8v`, the agent replayed the button click from cache but then couldn't match the expected end state — it didn't recognise the short slug as an identifier, waited the full 15 s timeout, and fell through to a live model call. Switching to `crypto.randomUUID()` (standard UUIDs like `110e8400-e29b-41d4-a716-446655440000`) resolved this; the agent now hands off cleanly after the button tap.
+The original `generateId()` used `Math.random().toString(36).slice(2, 10)` and produced IDs like `j0mk7q8v`. After clicking "Build my portfolio" and landing on `/portfolio/j0mk7q8v`, the agent replayed the button click from cache but couldn't reconcile the new URL with the recorded end state — the short slug didn't read as an identifier. It waited the full 15 s timeout before falling through to a live model call. Switching to `crypto.randomUUID()` fixed it. Standard UUIDs are unambiguous, and the agent now hands off cleanly after the button tap.
 
-### Next.js prerender warnings in the console
+### Next.js flagged two prerender warnings
 
-Two console errors appeared during the test run:
+- **`/create`**: `Math.random()` in a Client Component is evaluated at prerender time, not per-visit. Source: the old `generateId()`. Resolved by the UUID switch above.
+- **`/portfolio/[id]`**: `useParams()` outside `<Suspense>` blocks streaming prerender. The page works fine at runtime — this is a Next.js App Router hint about streaming, not a user-facing bug.
 
-- **`/create`**: `Math.random()` called inside a Client Component is flagged as an unstable value during prerender. Source: the old `generateId()` call. Resolved by the UUID change above.
-- **`/portfolio/[id]`**: `useParams()` called outside `<Suspense>` blocks prerendering. The portfolio still renders correctly at runtime; this is a streaming/prerender hint from Next.js App Router, not a functional bug.
+### Replay cache makes the test cheap to run repeatedly
 
-### Replay cache keeps CI fast
-
-The e2e framework records each `agent.act` step the first time it succeeds. On subsequent runs all five wizard steps replay from cache with no model call; only the final "Build my portfolio" step (which navigates to a new random URL each run) hands off to the agent. Total run time: ~25 s, ~86% tokens cached, ~$0.11 per run.
+The framework records each `agent.act` step the first time it succeeds. On subsequent runs the five wizard steps (welcome, about, style, work, socials) all replay from cache at ~0 cost. Only the "Build my portfolio" step hands off to the agent on each run because it navigates to a fresh UUID every time. This is the happy path for agentic testing: pay once to record, nearly free to replay.
